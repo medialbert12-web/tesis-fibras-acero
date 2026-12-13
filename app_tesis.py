@@ -1,9 +1,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-from sklearn.neural_network import MLPRegressor
+from sklearn.ensemble import RandomForestRegressor
 import random
 
 # Configurar la página de la App
@@ -13,11 +11,12 @@ st.title("🏗️ Optimizador de Dosificación de Fibras de Acero")
 st.markdown("**Tesis:** Aplicación de Inteligencia Computacional para la dosificación de fibras de acero en pavimentos rígidos.")
 st.markdown("---")
 
-# Usar caché para que no entrene la red cada vez que el usuario cambie un dato
 @st.cache_resource
 def cargar_y_entrenar_modelo():
+    # Cargar la base de datos
     df = pd.read_excel('base_datos_tesis.xls', engine='xlrd')
     
+    # Limpieza de datos
     df.rename(columns={df.columns[-1]: 'Flexural_Strength'}, inplace=True)
     df = df.replace('—', 0).fillna(0)
     
@@ -25,38 +24,31 @@ def cargar_y_entrenar_modelo():
     for col in cols_numericas:
         df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
 
+    # Ingeniería de características
     df['a_c'] = np.where(df['Cement [kg]'] > 0, df['Water [kg]'] / df['Cement [kg]'], 0)
     df['L_D'] = np.where(df['df [mm]'] > 0, df['Lf [mm]'] / df['df [mm]'], 0)
     
-    # Codificación One-Hot para el tipo de fibra
+    # One-Hot Encoding para el tipo de fibra
     df = pd.get_dummies(df, columns=['Fiber type'], drop_first=True)
 
     columnas_X = ['Water [kg]', 'Cement [kg]', 'Sand [kg]', 'CA [kg]', 'gmax [mm]', 'SP [kg]', 
                   'Vf [%]', 'Lf [mm]', 'df [mm]', 'a_c', 'L_D'] + [col for col in df.columns if 'Fiber type_' in col]
 
+    # Filtrar solo los que tienen resistencia a flexión
     df = df[df['Flexural_Strength'] > 0]
     X = df[columnas_X].values
     y = df['Flexural_Strength'].values
 
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-    
-    scaler_X = StandardScaler()
-    X_train_scaled = scaler_X.fit_transform(X_train)
-    
-    scaler_y = StandardScaler()
-    y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).flatten()
-
-    modelos_rna = []
-    for i in range(10): # Ensemble de 10 redes
-        rna = MLPRegressor(hidden_layer_sizes=(100, 50), activation='relu', solver='adam', max_iter=3000, alpha=0.01, random_state=i)
-        rna.fit(X_train_scaled, y_train_scaled)
-        modelos_rna.append(rna)
+    # --- ENTRENAMIENTO CON RANDOM FOREST (EL MODELO GANADOR) ---
+    # Usamos 300 árboles de decisión, con una profundidad máxima de 15
+    modelo_ia = RandomForestRegressor(n_estimators=300, max_depth=15, random_state=42)
+    modelo_ia.fit(X, y) 
         
-    return modelos_rna, scaler_X, scaler_y, columnas_X
+    return modelo_ia, columnas_X
 
-# Cargar modelo
-with st.spinner('Cargando base de datos y entrenando Redes Neuronales... (esto toma unos segundos)'):
-    modelos_rna, scaler_X, scaler_y, columnas_X = cargar_y_entrenar_modelo()
+# Cargar el modelo al iniciar la App
+with st.spinner('Cargando modelo de Inteligencia Artificial (Random Forest)...'):
+    modelo_ia, columnas_X = cargar_y_entrenar_modelo()
 
 # --- INTERFAZ DE USUARIO ---
 st.sidebar.header("1. Parámetros de Diseño")
@@ -67,7 +59,6 @@ f_c_base = st.sidebar.number_input("Resistencia a Compresión Base (f'c) [kg/cm�
 st.sidebar.markdown("---")
 st.sidebar.header("2. Dosificación Base (por m³ de concreto)")
 
-# Agregamos las unidades entre paréntesis aquí
 agua = st.sidebar.number_input("Agua (Litros o kg)", value=180.0)
 cemento = st.sidebar.number_input("Cemento (kg)", value=360.0)
 arena = st.sidebar.number_input("Arena Fina (kg)", value=750.0)
@@ -78,7 +69,6 @@ sp = st.sidebar.number_input("Aditivo Plastificante (kg)", value=1.8)
 st.sidebar.markdown("---")
 st.sidebar.header("3. Fibra de Acero")
 
-# Selector de tipo de fibra
 tipos_fibra = ["Hooked", "Crimped", "Straight smooth", "Straight", "Corrugated", "Waved", "Mill-cut", "Chopped with butt ends", "Flat end"]
 tipo_fibra = st.sidebar.selectbox("Tipo de Fibra", tipos_fibra)
 
@@ -93,7 +83,7 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
         l_d = lf / df_fibra
         
         def fitness(vf):
-            # 1. Armamos el diccionario con las variables numéricas
+            # Armamos el diccionario con las variables numéricas
             entrada_dict = {
                 'Water [kg]': agua, 'Cement [kg]': cemento, 'Sand [kg]': arena, 
                 'CA [kg]': grava, 'gmax [mm]': gmax, 'SP [kg]': sp, 
@@ -101,7 +91,7 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
                 'a_c': a_c, 'L_D': l_d
             }
             
-            # 2. Lógica para el tipo de fibra (One-Hot Encoding manual)
+            # Lógica para el tipo de fibra (One-Hot Encoding manual)
             for col in columnas_X:
                 if col.startswith('Fiber type_'):
                     if col == f'Fiber type_{tipo_fibra}':
@@ -109,20 +99,16 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
                     else:
                         entrada_dict[col] = 0
             
-            # 3. Creamos el vector de entrada en el orden exacto
+            # Creamos el vector de entrada en el orden exacto
             entrada = [entrada_dict.get(col, 0) for col in columnas_X]
             entrada = np.array([entrada])
-            entrada_scaled = scaler_X.transform(entrada)
             
-            # 4. Predecimos con el comité de 10 redes
-            pred_promedio = 0
-            for rna in modelos_rna:
-                pred_scaled = rna.predict(entrada_scaled)
-                pred_promedio += scaler_y.inverse_transform(pred_scaled.reshape(-1, 1))[0][0]
-            pred_real = pred_promedio / 10
+            # Predicción usando el Random Forest
+            pred_real = modelo_ia.predict(entrada)[0]
             
             return abs(pred_real - mr_requerido),
 
+        # Configuración del Algoritmo Genético
         poblacion = [ [random.uniform(0, 1.5)] for _ in range(50) ] 
         generaciones = 100
 
@@ -144,7 +130,7 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
 
         mejor_vf = poblacion[0][0]
         
-        # Cálculos de validación
+        # Cálculos de validación (ACI 318)
         f_c_base_MPa = f_c_base / 10.197 
         mr_base_MPa = 0.62 * np.sqrt(f_c_base_MPa)
         
