@@ -16,7 +16,6 @@ st.markdown("---")
 # Usar caché para que no entrene la red cada vez que el usuario cambie un dato
 @st.cache_resource
 def cargar_y_entrenar_modelo():
-    # Al estar en Streamlit Cloud, el archivo está en la misma carpeta
     df = pd.read_excel('base_datos_tesis.xls', engine='xlrd')
     
     df.rename(columns={df.columns[-1]: 'Flexural_Strength'}, inplace=True)
@@ -28,6 +27,8 @@ def cargar_y_entrenar_modelo():
 
     df['a_c'] = np.where(df['Cement [kg]'] > 0, df['Water [kg]'] / df['Cement [kg]'], 0)
     df['L_D'] = np.where(df['df [mm]'] > 0, df['Lf [mm]'] / df['df [mm]'], 0)
+    
+    # Codificación One-Hot para el tipo de fibra
     df = pd.get_dummies(df, columns=['Fiber type'], drop_first=True)
 
     columnas_X = ['Water [kg]', 'Cement [kg]', 'Sand [kg]', 'CA [kg]', 'gmax [mm]', 'SP [kg]', 
@@ -46,14 +47,14 @@ def cargar_y_entrenar_modelo():
     y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).flatten()
 
     modelos_rna = []
-    for i in range(10): # Ensemble de 10
+    for i in range(10): # Ensemble de 10 redes
         rna = MLPRegressor(hidden_layer_sizes=(100, 50), activation='relu', solver='adam', max_iter=3000, alpha=0.01, random_state=i)
         rna.fit(X_train_scaled, y_train_scaled)
         modelos_rna.append(rna)
         
     return modelos_rna, scaler_X, scaler_y, columnas_X
 
-# Cargar modelo sin pasarle la ruta por parámetro
+# Cargar modelo
 with st.spinner('Cargando base de datos y entrenando Redes Neuronales... (esto toma unos segundos)'):
     modelos_rna, scaler_X, scaler_y, columnas_X = cargar_y_entrenar_modelo()
 
@@ -75,6 +76,11 @@ sp = st.sidebar.number_input("Aditivo Plastificante", value=1.8)
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Fibra de Acero")
+
+# Selector de tipo de fibra
+tipos_fibra = ["Hooked", "Crimped", "Straight smooth", "Straight", "Corrugated", "Waved", "Mill-cut", "Chopped with butt ends", "Flat end"]
+tipo_fibra = st.sidebar.selectbox("Tipo de Fibra", tipos_fibra)
+
 lf = st.sidebar.number_input("Longitud Fibra (Lf) [mm]", value=35.0)
 df_fibra = st.sidebar.number_input("Diámetro Fibra (df) [mm]", value=0.55)
 
@@ -86,16 +92,29 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
         l_d = lf / df_fibra
         
         def fitness(vf):
+            # 1. Armamos el diccionario con las variables numéricas
             entrada_dict = {
                 'Water [kg]': agua, 'Cement [kg]': cemento, 'Sand [kg]': arena, 
                 'CA [kg]': grava, 'gmax [mm]': gmax, 'SP [kg]': sp, 
                 'Vf [%]': vf[0], 'Lf [mm]': lf, 'df [mm]': df_fibra, 
                 'a_c': a_c, 'L_D': l_d
             }
+            
+            # 2. Lógica para el tipo de fibra (One-Hot Encoding manual)
+            for col in columnas_X:
+                if col.startswith('Fiber type_'):
+                    # Si la columna coincide con el tipo seleccionado en la App, ponemos 1
+                    if col == f'Fiber type_{tipo_fibra}':
+                        entrada_dict[col] = 1
+                    else:
+                        entrada_dict[col] = 0
+            
+            # 3. Creamos el vector de entrada en el orden exacto
             entrada = [entrada_dict.get(col, 0) for col in columnas_X]
             entrada = np.array([entrada])
             entrada_scaled = scaler_X.transform(entrada)
             
+            # 4. Predecimos con el comité de 10 redes
             pred_promedio = 0
             for rna in modelos_rna:
                 pred_scaled = rna.predict(entrada_scaled)
@@ -147,6 +166,7 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
         st.markdown("### 📋 Resumen de Validación Estructural")
         st.info(f"""
         *   **Para lograr un MR de {mr_requerido} MPa**, partiendo de un concreto base de {f_c_base} kg/cm² (MR natural de {mr_base_MPa:.2f} MPa).
+        *   **Se utilizará fibra de tipo {tipo_fibra} (L={lf} mm, d={df_fibra} mm).**
         *   **La Inteligencia Artificial determina que se requieren {mejor_vf * 78.5:.2f} kg/m³ de fibra de acero** (Vf = {mejor_vf:.2f}%).
         *   **Validación a Compresión:** Según la literatura, a esta dosis, el concreto base experimentará un incremento del **+{incremento_fc}%** en su resistencia a compresión.
         *   **F'c final estimado:** {f_c_final_kgcm2:.2f} kg/cm². *(La resistencia base no se compromete, se optimiza).*
