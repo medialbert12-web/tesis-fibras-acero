@@ -65,14 +65,15 @@ mr_requerido = st.sidebar.number_input("Resistencia a Flexión Requerida (MR) [M
 f_c_base = st.sidebar.number_input("Resistencia a Compresión Base (f'c) [kg/cm²]", min_value=175, max_value=450, value=280, step=10)
 
 st.sidebar.markdown("---")
-st.sidebar.header("2. Dosificación Base (kg/m³)")
+st.sidebar.header("2. Dosificación Base (por m³ de concreto)")
 
-agua = st.sidebar.number_input("Agua", value=180.0)
-cemento = st.sidebar.number_input("Cemento", value=360.0)
-arena = st.sidebar.number_input("Arena Fina", value=750.0)
-grava = st.sidebar.number_input("Agregado Grueso", value=1050.0)
+# Agregamos las unidades entre paréntesis aquí
+agua = st.sidebar.number_input("Agua (Litros o kg)", value=180.0)
+cemento = st.sidebar.number_input("Cemento (kg)", value=360.0)
+arena = st.sidebar.number_input("Arena Fina (kg)", value=750.0)
+grava = st.sidebar.number_input("Agregado Grueso (kg)", value=1050.0)
 gmax = st.sidebar.number_input("T.M.N. Agregado [mm]", value=19.0)
-sp = st.sidebar.number_input("Aditivo Plastificante", value=1.8)
+sp = st.sidebar.number_input("Aditivo Plastificante (kg)", value=1.8)
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Fibra de Acero")
@@ -103,7 +104,6 @@ if st.button("🚀 Calcular Dosis Óptima de Fibra", use_container_width=True):
             # 2. Lógica para el tipo de fibra (One-Hot Encoding manual)
             for col in columnas_X:
                 if col.startswith('Fiber type_'):
-                    # Si la columna coincide con el tipo seleccionado en la App, ponemos 1
                     if col == f'Fiber type_{tipo_fibra}':
                         entrada_dict[col] = 1
                     else:
