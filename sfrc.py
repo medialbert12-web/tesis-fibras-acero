@@ -15,7 +15,7 @@ warnings.filterwarnings("ignore")
 # CONFIGURACION
 # ----------------------------------------------------------------------------
 RAIZ = Path(__file__).resolve().parent
-EXCEL = RAIZ / "datos" / "Base_nueva_SFRC.xlsx"
+EXCEL = RAIZ / "Base_nueva_SFRC.xlsx"
 SALIDA = RAIZ / "resultados"
 SALIDA.mkdir(exist_ok=True)
 
